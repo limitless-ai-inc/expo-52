@@ -14,9 +14,11 @@ import ReactDOMServer from 'react-dom/server.node';
 import { AppRegistry } from 'react-native-web';
 
 import { getRootComponent } from './getRootComponent';
+import { LoaderDataScript } from './html';
 import { ctx } from '../../_ctx';
 import { ExpoRoot } from '../ExpoRoot';
 import { Head } from '../head';
+import { LoaderDataProvider } from '../loaders/context';
 
 const debug = require('debug')('expo:router:renderStaticContent');
 
@@ -32,7 +34,10 @@ function resetReactNavigationContexts() {
   global[contexts] = new Map<string, React.Context<any>>();
 }
 
-export async function getStaticContent(location: URL): Promise<string> {
+export async function getStaticContent(
+  location: URL,
+  options?: { loaderData?: any }
+): Promise<string> {
   const headContext: { helmet?: any } = {};
 
   const ref = React.createRef<ServerContainerRef>();
@@ -64,9 +69,18 @@ export async function getStaticContent(location: URL): Promise<string> {
   // "Warning: Detected multiple renderers concurrently rendering the same context provider. This is currently unsupported."
   resetReactNavigationContexts();
 
+  // Wrap the loader data with the pathname as the key if provided
+  // Only wrap if we have actual loader data (not undefined or empty object)
+  const wrappedLoaderData =
+    options?.loaderData != null && Object.keys(options.loaderData).length > 0
+      ? { [location.pathname]: options.loaderData }
+      : null;
+
   const html = await ReactDOMServer.renderToString(
     <Head.Provider context={headContext}>
-      <ServerContainer ref={ref}>{element}</ServerContainer>
+      <LoaderDataProvider value={wrappedLoaderData}>
+        <ServerContainer ref={ref}>{element}</ServerContainer>
+      </LoaderDataProvider>
     </Head.Provider>
   );
 
@@ -82,6 +96,14 @@ export async function getStaticContent(location: URL): Promise<string> {
   // debug('Push static fonts:', fonts)
   // Inject static fonts loaded with expo-font
   output = output.replace('</head>', `${fonts.join('')}</head>`);
+
+  // Inject loader data if provided
+  if (wrappedLoaderData) {
+    const loaderDataScript = ReactDOMServer.renderToStaticMarkup(
+      <LoaderDataScript data={wrappedLoaderData} />
+    );
+    output = output.replace('</head>', `${loaderDataScript}</head>`);
+  }
 
   return '<!DOCTYPE html>' + output;
 }

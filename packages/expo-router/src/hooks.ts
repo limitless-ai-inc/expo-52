@@ -8,9 +8,98 @@ import { INTERNAL_SLOT_NAME } from './constants';
 import { store, useRouteInfo } from './global-state/router-store';
 import { router, Router } from './imperative-api';
 import { usePreviewInfo } from './link/preview/PreviewRouteContext';
-import { RouteParams, RouteSegments, UnknownOutputParams, Route } from './types';
+import { LoaderDataContext } from './loaders/context';
+import { fetchLoaderModule } from './loaders/utils';
+import { RouteParams, RouteSegments, UnknownOutputParams, Route, LoaderFunction } from './types';
 
 export { useRouteInfo };
+
+// TODO(@hassankhan): Move to client globals
+declare global {
+  interface Window {
+    __EXPO_ROUTER_LOADER_DATA__?: Record<string, any>;
+  }
+}
+
+/**
+ * Caches loaded data for routes that export a `loader`
+ */
+const loaderDataCache = new Map<string, any>();
+/**
+ * Used to deduplicate in-flight requests. This prevents multiple concurrent fetches when components
+ * re-render or suspend.
+ */
+const loaderPromiseCache = new Map<string, Promise<any>>();
+
+/**
+ * Returns the data loaded by the route's loader function. This hook only works
+ * when `web.output: "server" | "static"` is configured in your app config.
+ *
+ * @example
+ * ```tsx app/index.tsx
+ * // Route file
+ * export async function loader({ params }) {
+ *   return { user: await fetchUser(params.id) };
+ * }
+ *
+ * export default function UserRoute() {
+ *   const data = useLoader(loader);
+ *   return <Text>{data.user.name}</Text>;
+ * }
+ * ```
+ */
+export function useLoader<T = any>(loader: LoaderFunction<T>): T {
+  const routePath = usePathname();
+  const loaderDataContext = React.useContext(LoaderDataContext);
+
+  // Retrieves loader data during build-time
+  if (loaderDataContext && routePath in loaderDataContext) {
+    return loaderDataContext[routePath];
+  }
+
+  // Retrieves loader data during client-side hydration
+  if (typeof window !== 'undefined') {
+    if (!window.__EXPO_ROUTER_LOADER_DATA__) {
+      throw new Error(
+        'Server data loaders are not enabled. Add `unstable_useServerDataLoaders: true` to your expo-router plugin config.'
+      );
+    }
+
+    const preloadedData = window.__EXPO_ROUTER_LOADER_DATA__[routePath];
+    if (preloadedData !== undefined) {
+      return preloadedData;
+    }
+
+    if (loaderDataCache.has(routePath)) {
+      return loaderDataCache.get(routePath);
+    }
+
+    // Check if a fetch is already in-progress for this route. This is to prevent duplicate network
+    // requests when multiple requests for the same route data are received, but before the first
+    // fetch has completed
+    if (!loaderPromiseCache.has(routePath)) {
+      const promise = fetchLoaderModule(routePath)
+        .then((data) => {
+          loaderDataCache.set(routePath, data);
+          loaderPromiseCache.delete(routePath);
+          return data;
+        })
+        .catch((error) => {
+          loaderPromiseCache.delete(routePath);
+          console.error(`Failed to load loader data for ${routePath}:`, error);
+          throw new Error(`Failed to load loader data for route: ${routePath}`, { cause: error });
+        });
+
+      loaderPromiseCache.set(routePath, promise);
+    }
+
+    return React.use(loaderPromiseCache.get(routePath)!);
+  }
+
+  throw new Error(
+    'Server data loaders do not work on the client. They only work with `web.output` set to `static` or `server` in your app config'
+  );
+}
 
 /**
  * Returns the [navigation state](https://reactnavigation.org/docs/navigation-state/)
