@@ -381,7 +381,7 @@ export class MetroBundlerDevServer extends BundlerDevServer {
     serverManifest: ExpoRouterServerManifestV1;
     manifest: ExpoRouterRuntimeManifest;
     renderAsync: (path: string, opts?: { loaderData?: any }) => Promise<string>;
-    executeLoaderAsync?: (path: string) => Promise<any>;
+    executeLoaderAsync: (path: string) => Promise<any>;
   }> {
     const url = this.getDevServerUrlOrAssert();
     const { exp } = getConfig(this.projectRoot);
@@ -407,13 +407,8 @@ export class MetroBundlerDevServer extends BundlerDevServer {
         return await getStaticContent(location, opts);
       },
       executeLoaderAsync: async (pathname: string) => {
-        if (!exp.extra?.router?.unstable_useServerDataLoaders) {
-          return undefined;
-        }
-
         const location = new URL(pathname, url);
-        const loaderData = await this.executeRouteLoaderAsync(location);
-        return loaderData;
+        return await this.executeRouteLoaderAsync(location);
       },
     };
   }
@@ -506,9 +501,12 @@ export class MetroBundlerDevServer extends BundlerDevServer {
 
       const location = new URL(pathname, this.getDevServerUrlOrAssert());
 
-      return await getStaticContent(location, {
-        loaderData: await this.executeRouteLoaderAsync(location),
-      });
+      const { exp } = getConfig(this.projectRoot);
+      const loaderData = exp.extra?.router?.unstable_useServerDataLoaders
+        ? await this.executeRouteLoaderAsync(location)
+        : undefined;
+
+      return await getStaticContent(location, { loaderData });
     };
 
     const [{ artifacts: resources }, staticHtml] = await Promise.all([
@@ -1528,7 +1526,10 @@ export class MetroBundlerDevServer extends BundlerDevServer {
     const { unstable_useServerDataLoaders } = exp.extra?.router;
 
     if (!unstable_useServerDataLoaders) {
-      return undefined;
+      throw new CommandError(
+        'LOADERS_NOT_ENABLED',
+        'Server data loaders are not enabled. This is a programming error.'
+      );
     }
 
     const { routerRoot } = this.instanceMetroOptions;
@@ -1545,6 +1546,7 @@ export class MetroBundlerDevServer extends BundlerDevServer {
       });
 
       if (!matchingRoute?.loader) {
+        // TODO(@hassankhan): If a route doesn't have a loader, should we be throwing a `CommandError` instead?
         debug(`No loader found for route: ${location.pathname}`);
         return;
       }

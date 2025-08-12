@@ -69,12 +69,8 @@ export async function getStaticContent(
   // "Warning: Detected multiple renderers concurrently rendering the same context provider. This is currently unsupported."
   resetReactNavigationContexts();
 
-  // Wrap the loader data with the pathname as the key if provided
-  // Only wrap if we have actual loader data (not undefined or empty object)
   const wrappedLoaderData =
-    options?.loaderData != null && Object.keys(options.loaderData).length > 0
-      ? { [location.pathname]: options.loaderData }
-      : null;
+    options?.loaderData != null ? { [location.pathname]: options.loaderData } : null;
 
   const html = await ReactDOMServer.renderToString(
     <Head.Provider context={headContext}>

@@ -214,11 +214,10 @@ export async function exportFromServerAsync(
         pathname === '' ? '/' : pathname.startsWith('/') ? pathname : `/${pathname}`;
 
       let loaderData: any;
-      if (executeLoaderAsync) {
+      if (exp?.extra?.router?.unstable_useServerDataLoaders) {
         loaderData = await executeLoaderAsync(normalizedPathname);
 
-        // Only generate loader files if we have actual data (not undefined or empty object)
-        if (loaderData != null && Object.keys(loaderData).length > 0) {
+        if (loaderData != null) {
           const loaderPath = getLoaderModulePath(normalizedPathname);
           const fileSystemPath = loaderPath.startsWith('/') ? loaderPath.slice(1) : loaderPath;
           const moduleContent = `export default ${JSON.stringify(loaderData)}`;
