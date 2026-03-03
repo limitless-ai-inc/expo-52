@@ -36,7 +36,7 @@
   "devDependencies": {
     "expo-module-scripts": "~4.1.7",
     "memfs": "^3.2.0",
-    "minimatch": "^9.0.0"
+    "minimatch": "^9.0.7"
   },
   "dependencies": {
     "@expo/spawn-async": "^1.7.2",
